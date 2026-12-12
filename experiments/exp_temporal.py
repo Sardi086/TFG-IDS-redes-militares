@@ -53,8 +53,51 @@ def run(data_dir, out_dir, train_days=("monday", "tuesday", "wednesday"), test_d
                      "recall_ataques_no_vistos": m_unseen["recall"]})
     glob = pd.DataFrame(rows)
     fam = recall_by_family(test, ["alert_sup", "alert_anom", "alert"], seen)
+    # AUC: separa la calidad de la puntuación (independiente del umbral) de la calibración del umbral
+    from sklearn.metrics import roc_auc_score
+    ben = test[test["is_attack"] == 0]
+    aucs = []
+    for f in fam["family"]:
+        g = test[test["family"] == f]
+        yy = np.r_[np.zeros(len(ben)), np.ones(len(g))]
+        aucs.append({"auc_sup": roc_auc_score(yy, np.r_[ben["p_sup"], g["p_sup"]]),
+                     "auc_anom": roc_auc_score(yy, np.r_[ben["a_score"], g["a_score"]])})
+    fam = pd.concat([fam, pd.DataFrame(aucs)], axis=1)
+    glob["auc"] = [roc_auc_score(test["is_attack"], test["p_sup"]), roc_auc_score(test["is_attack"], test["a_score"]),
+                   float("nan")]
     glob.to_csv(os.path.join(out_dir, "metricas_globales.csv"), index=False)
     fam.to_csv(os.path.join(out_dir, "recall_por_familia.csv"), index=False)
+    # --- Puntos de operación: el compromiso entre detectar más y generar falsas alarmas ---
+    from idsproto.features import prepare
+    a_val = det._anomaly(prepare(train.loc[val_idx, feats]))
+    ben_t = test[test["is_attack"] == 0]
+    att_t = test[test["is_attack"] == 1]
+    rows_op = []
+    for thr_sup in (0.5, 0.2, 0.1, 0.05):
+        for fpr_a in (0.005, 0.02, 0.05, 0.10):
+            thr_a = float(np.quantile(a_val, 1 - fpr_a))
+            al = (test["p_sup"] >= thr_sup) | (test["a_score"] >= thr_a)
+            m = metrics(test["is_attack"], al)
+            rows_op.append({"umbral_sup": thr_sup, "fpr_objetivo_anomalia": fpr_a, "recall": m["recall"],
+                            "fpr": m["fpr"], "precision": m["precision"]})
+    op = pd.DataFrame(rows_op)
+    op.to_csv(os.path.join(out_dir, "puntos_de_operacion.csv"), index=False)
+    # Exhaustividad a FPR fijo (umbral elegido sobre el benigno de prueba: cota optimista, "oráculo")
+    rows_fx = []
+    for fpr_t in (0.001, 0.01, 0.05):
+        for nm, col in (("Supervisado", "p_sup"), ("No supervisado", "a_score")):
+            thr = float(np.quantile(ben_t[col], 1 - fpr_t))
+            r = {"modelo": nm, "fpr_fijo": fpr_t, "recall_global": float((att_t[col] >= thr).mean())}
+            for f, g in att_t.groupby("family"):
+                r[f] = float((g[col] >= thr).mean())
+            rows_fx.append(r)
+    fx = pd.DataFrame(rows_fx)
+    fx.to_csv(os.path.join(out_dir, "recall_a_fpr_fijo.csv"), index=False)
+    print("\n=== Puntos de operación del detector híbrido (umbral supervisado x FPR objetivo del no supervisado) ===")
+    print(op.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+    print("\n=== Exhaustividad a FPR fijo (umbral elegido sobre el benigno de prueba; cota optimista) ===")
+    print(fx.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+
     keep = ["src_ip", "dst_ip", "host_a", "host_b", "ts", "day", "label", "family", "is_attack", "p_sup", "a_score",
             "alert_sup", "alert_anom", "alert"]
     test[keep].to_csv(os.path.join(out_dir, "scored_test.csv.gz"), index=False)

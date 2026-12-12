@@ -29,13 +29,17 @@ def _assign(df, key, gap, col):
     return df
 
 
-def correlate(flows: pd.DataFrame, alert_col="alert", key=KEY, gap=120.0):
+def correlate(flows: pd.DataFrame, alert_col="alert", key=KEY, gap=120.0, min_alerts=1):
     """Devuelve la tabla de incidentes a partir de los flujos con alerta."""
     _require(flows, key)
     al = flows.loc[flows[alert_col]].copy()
     if al.empty:
         return pd.DataFrame(columns=["incident", "n_alerts", "n_attack", "max_p_sup", "max_a", "priority"])
     al = _assign(al, key, gap, "incident")
+    if min_alerts > 1:  # un incidente con muy pocas alertas aisladas se considera ruido
+        al = al[al.groupby("incident")["ts"].transform("size") >= min_alerts]
+        if al.empty:
+            return pd.DataFrame(columns=["incident", "n_alerts", "n_attack", "max_p_sup", "max_a", "priority"])
     g = al.groupby("incident")
     inc = g.agg(host_a=("host_a", "first"), host_b=("host_b", "first"), start=("ts", "min"), end=("ts", "max"),
                 n_alerts=("ts", "size"), n_attack=("is_attack", "sum"), max_p_sup=("p_sup", "max"),
@@ -44,7 +48,9 @@ def correlate(flows: pd.DataFrame, alert_col="alert", key=KEY, gap=120.0):
     # Prioridad heurística: confianza del supervisado + volumen de evidencia. Sustituible por una
     # ponderación por criticidad de activos cuando se disponga de inventario.
     inc["priority"] = inc["max_p_sup"] + 0.25 * np.log1p(inc["n_alerts"])
-    return inc.sort_values("priority", ascending=False).reset_index()
+    out = inc.sort_values("priority", ascending=False).reset_index()
+    out.attrs["kept"] = al.index
+    return out
 
 
 def ground_truth_incidents(flows, key=KEY, gap=120.0):
@@ -67,15 +73,16 @@ def subsample_prevalence(flows: pd.DataFrame, prevalence: float, rng) -> pd.Data
     return pd.concat([benign, keep]).sort_values("ts")
 
 
-def workload(flows: pd.DataFrame, key=KEY, gap=120.0) -> dict:
+def workload(flows: pd.DataFrame, key=KEY, gap=120.0, min_alerts=1) -> dict:
     """Carga del analista con y sin C4 sobre un conjunto de flujos ya puntuados."""
-    inc = correlate(flows, key=key, gap=gap)
+    inc = correlate(flows, key=key, gap=gap, min_alerts=min_alerts)
     gt = ground_truth_incidents(flows, key=key, gap=gap)
     n_alerts = int(flows["alert"].sum())
     alerts_true = int((flows["alert"] & (flows["is_attack"] == 1)).sum())
     n_inc = len(inc)
     gt_ids = set(gt["gt_incident"].unique()) if len(gt) else set()
-    detected = set(gt.loc[gt.index.isin(flows.index[flows["alert"]]), "gt_incident"].unique()) if len(gt) else set()
+    kept = inc.attrs.get("kept", flows.index[:0])
+    detected = set(gt.loc[gt.index.isin(kept), "gt_incident"].unique()) if len(gt) else set()
     return {
         "flujos": len(flows), "ataques": int(flows["is_attack"].sum()),
         "prevalencia": float(flows["is_attack"].mean()),

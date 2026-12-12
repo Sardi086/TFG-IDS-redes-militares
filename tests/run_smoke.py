@@ -47,6 +47,7 @@ def t_load():
     hrs = pd.to_datetime(a["ts"], unit="s").dt.hour
     assert hrs.min() >= 9 and hrs.max() <= 17, (hrs.min(), hrs.max())  # corrección AM/PM
     assert a["src_ip"].notna().all()
+    assert not (a["family"] == "Other").any(), "filas sin etiqueta no descartadas"
     b = load_dir(d18, dataset="B", fix_pm=False)
     assert not (b["label"].str.lower() == "label").any(), "cabecera repetida sin eliminar"
     feats = harmonize(a, b, verbose=False)
@@ -69,7 +70,11 @@ def t_experiments(d17, a, b):
     ok("carga del analista con/sin C4: incidentes <= alertas en todas las prevalencias")
     res, fam = exp_cross_dataset.run(None, None, os.path.join(tmp, "o_cross"), a=a, b=b, anomaly_fpr=0.01)
     assert {"Supervisado", "No supervisado", "Híbrido"} <= set(res["modelo"])
-    ok("validación entre datasets")
+    res2, _ = exp_cross_dataset.run(None, None, os.path.join(tmp, "o_cross2"), a=a, b=b, anomaly_fpr=0.01, sin_temporales=True)
+    assert {"Supervisado"} <= set(res2["modelo"])
+    res3, _ = exp_cross_dataset.run(None, None, os.path.join(tmp, "o_cross3"), a=a, b=b, anomaly_fpr=0.01, solo_netflow=True)
+    assert len(res3) == 9
+    ok("validación entre datasets (completa, sin temporales y conjunto mínimo tipo NetFlow)")
     imp, probe = exp_explain_robust.run(d17, os.path.join(tmp, "o_expl"), df=a)
     assert probe["detectado_hibrido"].iloc[0] >= probe["detectado_hibrido"].iloc[-1] - 0.5
     ok(f"explicabilidad ({imp['method'].iloc[0]}) y robustez")

@@ -1,0 +1,6 @@
+feature,valor,aporte,metodo
+bwd packet length std,3022.508098,0.10207981153861503,SHAP
+packet length std,2460.652985,0.09037108474319537,SHAP
+packet length variance,6054813.111,0.07912452534990573,SHAP
+bwd packet length mean,2320.2,0.07715061704253372,SHAP
+avg bwd segment size,2320.2,0.07037177798302617,SHAP

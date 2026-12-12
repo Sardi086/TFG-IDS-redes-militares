@@ -18,12 +18,12 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from exp_temporal import run as run_temporal
 from idsproto.explain import explain_alert, global_importance
-from idsproto.robustness import adversarial_probe
+from idsproto.robustness import adversarial_probe, adversarial_topk
 
 
-def run(data_dir, out_dir, sample=1.0, df=None, seed=42):
+def run(data_dir, out_dir, sample=1.0, df=None, seed=42, drop_dst_port=False):
     os.makedirs(out_dir, exist_ok=True)
-    r = run_temporal(data_dir, os.path.join(out_dir, "_temporal"), sample=sample, df=df, seed=seed)
+    r = run_temporal(data_dir, os.path.join(out_dir, "_temporal"), sample=sample, df=df, seed=seed, drop_dst_port=drop_dst_port)
     det, test, feats = r["detector"], r["test"], r["features"]
     imp = global_importance(det, test, y=test["is_attack"].to_numpy())
     imp.to_csv(os.path.join(out_dir, "importancia_global.csv"), index=False)
@@ -42,6 +42,11 @@ def run(data_dir, out_dir, sample=1.0, df=None, seed=42):
     probe.to_csv(os.path.join(out_dir, "robustez.csv"), index=False)
     print("\n=== Robustez (fracción de ataques detectados al manipular características) ===")
     print(probe.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+    ben_ref = r["train"][r["train"]["is_attack"] == 0].sample(min(20000, int((r["train"]["is_attack"] == 0).sum())), random_state=seed)
+    ev = adversarial_topk(det, test[test["is_attack"] == 1][feats], ben_ref, imp["feature"].tolist())
+    ev.to_csv(os.path.join(out_dir, "evasion_topk.csv"), index=False)
+    print("\n=== Peor caso: el atacante iguala a lo benigno sus k características más importantes ===")
+    print(ev.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     print("\n=== Importancia global (top 10) ===\n", imp.head(10).to_string(index=False))
     return imp, probe
 
@@ -50,5 +55,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("datos"); ap.add_argument("--salida", default="resultados/explicabilidad")
     ap.add_argument("--muestra", type=float, default=1.0)
+    ap.add_argument("--sin-puerto-destino", action="store_true")
     x = ap.parse_args()
-    run(x.datos, x.salida, x.muestra)
+    run(x.datos, x.salida, x.muestra, drop_dst_port=x.sin_puerto_destino)

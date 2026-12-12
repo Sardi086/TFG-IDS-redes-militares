@@ -94,6 +94,11 @@ def load_cic_csvs(paths, sample_frac=1.0, seed=42, drop_dst_port=False, fix_pm=T
         if "label" not in df.columns:
             raise ValueError(f"{p}: no hay columna Label")
         df = df[df["label"].astype(str).str.strip().str.lower() != "label"]  # cabeceras repetidas (2018)
+        n0 = len(df)
+        df = df[df["label"].notna()]
+        df = df[~df["label"].astype(str).str.strip().str.lower().isin(["", "nan", "none"])]  # filas sin etiqueta
+        if len(df) < n0:
+            print(f"[load] {os.path.basename(p)}: descartadas {n0 - len(df):,} filas sin etiqueta")
         if sample_frac < 1.0:
             df = df.sample(frac=sample_frac, random_state=seed)
         out = pd.DataFrame(index=df.index)
@@ -107,6 +112,9 @@ def load_cic_csvs(paths, sample_frac=1.0, seed=42, drop_dst_port=False, fix_pm=T
         out["day"] = infer_day(p)
         out["label"] = df["label"].astype(str).str.strip()
         out["family"] = out["label"].map(family_of)
+        otros = sorted(set(out.loc[out["family"] == "Other", "label"]))
+        if otros:
+            print(f"[load] AVISO {os.path.basename(p)}: etiquetas sin familia conocida (se tratan como ataque): {otros}")
         out["is_attack"] = (out["family"] != "Benign").astype(int)
         out["dataset"] = dataset or os.path.basename(os.path.dirname(os.path.abspath(p)))
         drop = set(ALWAYS_DROP) | ({"destination port"} if drop_dst_port else set())

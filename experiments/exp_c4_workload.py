@@ -24,7 +24,7 @@ from idsproto.c4_correlation import subsample_prevalence, workload
 PREVALENCIAS = [None, 0.01, 0.001, 0.0001]
 
 
-def run(scored, out_dir, gap=120.0, key=("host_a", "host_b"), repeticiones=10, seed=42):
+def run(scored, out_dir, gap=120.0, key=("host_a", "host_b"), repeticiones=10, seed=42, min_alerts_list=(1, 5, 20)):
     os.makedirs(out_dir, exist_ok=True)
     flows = scored.reset_index(drop=True)
     rng = np.random.default_rng(seed)
@@ -36,10 +36,24 @@ def run(scored, out_dir, gap=120.0, key=("host_a", "host_b"), repeticiones=10, s
             sub = flows if p is None else subsample_prevalence(flows, p, rng)
             res.append(workload(sub, key=key, gap=gap))
         r = pd.DataFrame(res).mean(numeric_only=True)
-        r["prevalencia_objetivo"] = "original" if p is None else p
+        r["prevalencia_objetivo"] = "original" if p is None else str(p)
         rows.append(r)
     out = pd.DataFrame(rows)
     out.to_csv(os.path.join(out_dir, "carga_analista.csv"), index=False)
+    # Sensibilidad: ignorar incidentes con pocas alertas (parámetro de C4, no se ajusta sobre los datos de prueba)
+    sens = []
+    for m in min_alerts_list:
+        for p in PREVALENCIAS:
+            reps = 1 if p is None else repeticiones
+            rr = pd.DataFrame([workload(flows if p is None else subsample_prevalence(flows, p, rng), key=key, gap=gap, min_alerts=m)
+                               for _ in range(reps)]).mean(numeric_only=True)
+            sens.append({"min_alertas": m, "prevalencia_objetivo": "original" if p is None else str(p),
+                         "incidentes_mostrados": rr["incidentes_con_C4"], "precision_incidentes": rr["precision_incidentes"],
+                         "recall_incidentes": rr["recall_incidentes"], "alertas_sin_C4": rr["alertas_sin_C4"]})
+    sens = pd.DataFrame(sens)
+    sens.to_csv(os.path.join(out_dir, "sensibilidad_min_alertas.csv"), index=False)
+    print("\n=== Sensibilidad: mínimo de alertas para abrir un incidente ===")
+    print(sens.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     fig, ax = plt.subplots(figsize=(6.4, 3.8))
     x = np.arange(len(out)); w = 0.38
     ax.bar(x - w / 2, out["alertas_sin_C4"], w, label="Sin C4 (alertas)")

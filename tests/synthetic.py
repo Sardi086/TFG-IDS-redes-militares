@@ -79,6 +79,7 @@ def make_2017_dir(directory, n_benign=6000, seed=0):
         df.insert(3, " Destination IP", dst[order]); df.insert(5, " Protocol", 6)
         df.insert(6, " Timestamp", [f"{m}/{d}/2017 {a}:{b:02d}" for a, b in zip(h12, mm)])
         df[" Label"] = np.array(lab)[order]
+        df = pd.concat([df, pd.DataFrame({" Label": [None] * 20})], ignore_index=True)  # filas sin etiqueta, como en los CSV reales
         name = f"{day.capitalize()}-WorkingHours.pcap_ISCX.csv"
         df.to_csv(os.path.join(directory, name), index=False, encoding="latin-1")
     return directory

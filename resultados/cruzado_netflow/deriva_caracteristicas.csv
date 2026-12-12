@@ -1,0 +1,13 @@
+,mediana_A,mediana_B,desviacion_log10
+flow duration,30962.0,102468.0,0.5197494651553172
+total length fwd packets,66.0,148.0,0.3471114657114476
+total length bwd packets,129.0,248.0,0.2822559947888995
+total fwd packets,2.0,3.0,0.12493873660829995
+total bwd packets,2.0,2.0,0.0
+protocol,6.0,6.0,0.0
+fin flag count,0.0,0.0,0.0
+syn flag count,0.0,0.0,0.0
+rst flag count,0.0,0.0,0.0
+psh flag count,0.0,0.0,0.0
+ack flag count,0.0,0.0,0.0
+urg flag count,0.0,0.0,0.0
